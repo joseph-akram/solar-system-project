@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  linux:
+    name: Linux (GCC, FreeGLUT, Xvfb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake freeglut3-dev libglu1-mesa-dev xvfb
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit tests
+        working-directory: build
+        run: ctest --output-on-failure
+
+      - name: Smoke test (the app must keep running for 5 seconds)
+        run: |
+          set +e
+          xvfb-run -a timeout 5 ./build/solar_system
+          code=$?
+          set -e
+          # `timeout` exits with 124 when it stops a program that is still running.
+          if [ "$code" -ne 124 ]; then
+            echo "The app exited early with code $code"
+            exit 1
+          fi
