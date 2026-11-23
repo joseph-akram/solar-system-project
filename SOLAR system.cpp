@@ -1,9 +1,16 @@
-#include <GL/freeglut.h> // Changed from <GLUT/glut.h> to use FreeGLUT
+#ifdef __APPLE__
+#include <GLUT/glut.h>
+#include <OpenGL/gl.h>
+#include <OpenGL/glu.h>
+#else
+#include <GL/freeglut.h>
 #include <GL/gl.h>
 #include <GL/glu.h>
+#endif
+
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <vector>
 #include <string>
 #include <algorithm>
@@ -211,6 +218,8 @@ GLuint loadTextureOrFallback(const std::string& path, const std::string& fallbac
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
+    // stb_image returns tightly packed rows; OpenGL assumes 4-byte row alignment by default.
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     GLenum format = alpha ? GL_RGBA : GL_RGB;
     glTexImage2D(GL_TEXTURE_2D, 0, format, w, h, 0, format, GL_UNSIGNED_BYTE, data);
 
@@ -300,12 +309,15 @@ void cleanup() {
         quad = nullptr;
     }
 
-    if (sunTex) glDeleteTextures(1, &sunTex);
-    if (moonTex) glDeleteTextures(1, &moonTex);
-    if (saturnRingsTex) glDeleteTextures(1, &saturnRingsTex);
+    if (sunTex) { glDeleteTextures(1, &sunTex); sunTex = 0; }
+    if (moonTex) { glDeleteTextures(1, &moonTex); moonTex = 0; }
+    if (saturnRingsTex) { glDeleteTextures(1, &saturnRingsTex); saturnRingsTex = 0; }
 
     for (auto& p : planets) {
-        if (p.textureId) glDeleteTextures(1, &p.textureId);
+        if (p.textureId) {
+            glDeleteTextures(1, &p.textureId);
+            p.textureId = 0;
+        }
     }
 }
 
@@ -339,6 +351,12 @@ void drawStars() {
 
 void drawTexturedSphere(GLUquadric* q, float radius, GLuint tex, bool emissive = false) {
     glPushMatrix();
+    // gluSphere places its poles on the Z axis. Rotate so the poles lie on +Y,
+    // which is the axis the planets tilt and spin around.
+    glRotatef(-90.0f, 1.0f, 0.0f, 0.0f);
+    // With GL_COLOR_MATERIAL enabled, the current colour becomes the material colour.
+    // Use white so the texture shows its real colours instead of the last glColor() value.
+    glColor3f(1.0f, 1.0f, 1.0f);
     glScalef(radius, radius, radius);
 
     glEnable(GL_TEXTURE_2D);
@@ -362,9 +380,7 @@ void drawTexturedSphere(GLUquadric* q, float radius, GLuint tex, bool emissive =
     glPopMatrix();
 }
 
-void drawOrbit(float radius, float tiltAngle) {
-    (void)tiltAngle;
-
+void drawOrbit(float radius) {
     glDisable(GL_LIGHTING);
     glColor4f(0.55f, 0.55f, 0.75f, 0.35f);
     glLineWidth(1.0f);
@@ -383,8 +399,11 @@ void drawOrbit(float radius, float tiltAngle) {
 void drawPlanetLabel(const std::string& name, float x, float y, float z) {
     if (!showLabels) return;
     glDisable(GL_LIGHTING);
+    // Draw labels on top of the scene, otherwise the translucent Sun glow hides parts of them.
+    glDisable(GL_DEPTH_TEST);
     glColor3f(0.95f, 0.95f, 0.70f);
     drawString3D(x - name.length() * 0.12f, y + 0.8f, z, GLUT_BITMAP_HELVETICA_12, name);
+    glEnable(GL_DEPTH_TEST);
     glEnable(GL_LIGHTING);
 }
 
@@ -415,8 +434,8 @@ void drawSaturnRings(float planetRadius) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     glPushMatrix();
-    glRotatef(90.0f, 1.0f, 0.0f, 0.0f);
-    glRotatef(10.0f, 1.0f, 0.0f, 0.0f);
+    // The ring vertices below already lie in the planet's equatorial (XZ) plane,
+    // and the planet's tilt is applied by the caller, so no extra rotation is needed.
 
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, saturnRingsTex);
@@ -475,7 +494,7 @@ void drawPlanet(const Planet& p, float orbitAngle, float moonAng) {
     float x = p.distance * std::cos(orbitAngle);
     float z = p.distance * std::sin(orbitAngle);
 
-    drawOrbit(p.distance, p.tilt * 0.25f);
+    drawOrbit(p.distance);
 
     glPushMatrix();
     glTranslatef(x, 0.0f, z);
@@ -540,7 +559,9 @@ void drawHUD() {
     drawString(10, h - 25, GLUT_BITMAP_HELVETICA_12, "=== 3D SOLAR SYSTEM TEXTURED ===");
     drawString(10, h - 45, GLUT_BITMAP_HELVETICA_10, "Left Drag: Rotate | Right Drag: Pan");
     drawString(10, h - 60, GLUT_BITMAP_HELVETICA_10, "W/S: Zoom | Arrows: Pan | SPACE: Pause | +/-: Speed | L: Labels | R: Reset");
-    drawString(10, h - 80, GLUT_BITMAP_HELVETICA_10, std::string("Speed: x") + std::to_string(animationSpeed));
+    char speedText[32];
+    std::snprintf(speedText, sizeof(speedText), "Speed: x%.1f", animationSpeed);
+    drawString(10, h - 80, GLUT_BITMAP_HELVETICA_10, speedText);
     drawString(10, h - 95, GLUT_BITMAP_HELVETICA_10, animationRunning ? "Status: RUNNING" : "Status: PAUSED");
     drawString(10, h - 110, GLUT_BITMAP_HELVETICA_10, showLabels ? "Labels: ON" : "Labels: OFF");
 
@@ -557,8 +578,6 @@ void display() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glLoadIdentity();
 
-    twinkleTime += 0.02f;
-
     float camX = cameraDistance * std::sin(cameraAngleY * (float)M_PI / 180.0f) * std::cos(cameraAngleX * (float)M_PI / 180.0f) + cameraPanX;
     float camY = cameraDistance * std::sin(cameraAngleX * (float)M_PI / 180.0f) + cameraPanY;
     float camZ = cameraDistance * std::cos(cameraAngleY * (float)M_PI / 180.0f) * std::cos(cameraAngleX * (float)M_PI / 180.0f);
@@ -571,8 +590,8 @@ void display() {
     drawSun();
 
     for (size_t i = 0; i < planets.size(); ++i) {
-        float orbitAngle = globalTime * planets[i].speed * animationSpeed;
-        float moonAng = (planets[i].name == "Earth") ? globalTime * 8.0f * animationSpeed : 0.0f;
+        float orbitAngle = globalTime * planets[i].speed;
+        float moonAng = (planets[i].name == "Earth") ? globalTime * 8.0f : 0.0f;
         drawPlanet(planets[i], orbitAngle, moonAng);
     }
 
@@ -582,8 +601,10 @@ void display() {
 
 void update(int) {
     if (animationRunning) {
-        globalTime += 0.02f;
+        // Accumulate scaled time, so changing the speed never makes planets jump.
+        globalTime += 0.02f * animationSpeed;
     }
+    twinkleTime += 0.02f;
     glutPostRedisplay();
     glutTimerFunc(16, update, 0);
 }
@@ -627,7 +648,7 @@ void specialKeys(int key, int, int) {
     case GLUT_KEY_RIGHT:     cameraPanX += 2.0f; break;
     case GLUT_KEY_UP:        cameraPanY += 1.5f; break;
     case GLUT_KEY_DOWN:      cameraPanY -= 1.5f; break;
-    case GLUT_KEY_PAGE_UP:   cameraDistance = std::max(8.0f, cameraDistance - 2.0f); break;
+    case GLUT_KEY_PAGE_UP:   cameraDistance = std::max(10.0f, cameraDistance - 2.0f); break;
     case GLUT_KEY_PAGE_DOWN: cameraDistance = std::min(90.0f, cameraDistance + 2.0f); break;
     case GLUT_KEY_HOME:
         cameraAngleX = 25.0f;
@@ -690,8 +711,6 @@ int main(int argc, char** argv) {
     glutMouseFunc(mouse);
     glutMotionFunc(mouseMotion);
     glutTimerFunc(16, update, 0);
-
-    atexit(cleanup);
 
     glutMainLoop();
     return 0;
