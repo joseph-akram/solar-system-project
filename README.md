@@ -143,3 +143,13 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the workfl
 - The planet and ring images in `textures/` have no source or license recorded in this repository. Check their licenses before reusing them outside this project.
 - Reference values (diameters and orbital periods) are standard published figures, rounded for display.
 - Released under the [MIT License](LICENSE).
+
+---
+
+## 👤 Author
+
+**Joseph Akram**
+* **GitHub:** [@joseph-akram](https://github.com/joseph-akram)
+* **LinkedIn:** [linkedin.com/in/josephakram](https://www.linkedin.com/in/josephakram)
+
+If this project sparked an idea, helped your workflow, or caught your eye, drop a ⭐ on the repo and hit **Follow** for more builds in machine learning and risk analytics.
